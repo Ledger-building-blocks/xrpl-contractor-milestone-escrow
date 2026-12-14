@@ -115,7 +115,7 @@ export function makeTerms({ projectId, homeowner, contractor, inspector = null, 
 export function checkTerms(input) {
   if (!input || typeof input !== "object") fail("BAD_INPUT", "terms are missing");
   // read every field exactly once (a getter or proxy can't pass a check with one value and be used with another)
-  let t; try { t = JSON.parse(JSON.stringify(input)); } catch (_) { fail("BAD_INPUT", "terms can't be read"); }
+  let t; try { t = JSON.parse(JSON.stringify(input, (_, x) => typeof x === "bigint" ? x.toString() : x)); } catch (_) { fail("BAD_INPUT", "terms can't be read"); }
   if (!t || typeof t !== "object") fail("BAD_INPUT", "terms are missing");
   const out = {
     projectId: checkHex(t.projectId, 32, "project ID"),
