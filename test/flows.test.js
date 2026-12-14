@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /* Honest use, offline: every normal path works end to end on the fake ledger, and the building pieces give the
    right answers (crypto-condition encoding against the spec's test vector, salted commitments). */
+import * as xrpl from "xrpl";
 import { control, finish } from "./harness.js";
 import { project, signed, args, toRefundable } from "./setup-helpers.js";
 import { wallet } from "./fake-ledger.js";
@@ -102,9 +103,9 @@ await control("Without an inspector or arbiter the terms warn that a refusal end
   return me.termsWarnings(c.terms).length === 1;
 });
 await control("Logs: release secrets, seeds and secret-looking text are redacted; project IDs and conditions stay", () => {
-  const n = me.newProject(1), lines = []; const log = createLogger(l => lines.push(l));
-  log("x", { releaseSecret: n.milestones[0].releaseSecret, note: "secret " + n.milestones[0].releaseSecret, seed: "sEd7zwWAu7vXMCBkkzokJHEXiKw2B2s", project: n.projectId, condition: n.milestones[0].condition });
+  const n = me.newProject(1), lines = [], seed = xrpl.Wallet.generate("ed25519").seed; const log = createLogger(l => lines.push(l));
+  log("x", { releaseSecret: n.milestones[0].releaseSecret, note: "secret " + n.milestones[0].releaseSecret, seed, note2: "my seed is " + seed, project: n.projectId, condition: n.milestones[0].condition });
   const out = lines.join("\n");
-  return !out.includes(n.milestones[0].releaseSecret.slice(8)) && out.includes(n.projectId) && out.includes(n.milestones[0].condition) && JSON.stringify(redact({ fulfillment: "x" })).includes("redacted");
+  return !out.includes(n.milestones[0].releaseSecret.slice(8)) && !out.includes(seed) && out.includes(n.projectId) && out.includes(n.milestones[0].condition) && JSON.stringify(redact({ fulfillment: "x" })).includes("redacted");
 });
 finish("flows");

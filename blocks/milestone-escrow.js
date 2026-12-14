@@ -40,6 +40,9 @@ export const WEIGHTS = Object.freeze({ homeowner: 2, contractor: 2, inspector: 1
 export const QUORUM = 3;
 /** Extra XRP (drops) put in the project account on top of its reserves, to pay its own payout fees. */
 export const PROJECT_FEE_BUFFER = 1000000n;
+/** Held-money payouts always leave this much fee money in the project account, so later releases can pay their fees
+    (about 10,000 multi-signed payouts). Anyone can top the project account up with a plain payment. */
+export const FEE_FLOOR = PROJECT_FEE_BUFFER / 2n;
 export const DAY = 86400;
 export const MAX_MILESTONES = 20;
 // release() stops 60 s before the refund opens; the shortest release window is 2 minutes (for testnet demos: real
@@ -500,8 +503,8 @@ export async function proposeHeld(client, { terms, toContractorDrops, toHomeowne
   await requireProjectAccount(client, t.projectAccount, t);
   const p = await makeProposal(client, t, { kind: "held", toContractorDrops: checkDrops(toContractorDrops, "amount to contractor", { min: 0n }),
     toHomeownerDrops: checkDrops(toHomeownerDrops, "amount to homeowner", { min: 0n }), evidenceHash }, windowLedgers);
-  const need = BigInt(p.toContractorDrops) + BigInt(p.toHomeownerDrops) + BigInt(p.fee) * BigInt(p.txs.length);
-  if (await spareDrops(client, t) < need) fail("NOT_FUNDED", "the project account doesn't hold that much");
+  const need = BigInt(p.toContractorDrops) + BigInt(p.toHomeownerDrops) + BigInt(p.fee) * BigInt(p.txs.length) + FEE_FLOOR;
+  if (await spareDrops(client, t) < need) fail("NOT_FUNDED", "the project account doesn't hold that much on top of the fee money later releases need");
   return p;
 }
 
@@ -512,8 +515,8 @@ export async function checkProposal(client, proposal, terms) {
   if (c.kind === "release") await escrowOnLedgerOrFail(client, c, t);
   else {
     await requireProjectAccount(client, t.projectAccount, t);
-    const need = BigInt(c.toContractorDrops) + BigInt(c.toHomeownerDrops) + BigInt(c.fee) * BigInt(c.txs.length);
-    if (await spareDrops(client, t) < need) fail("NOT_FUNDED", "the project account doesn't hold that much");
+    const need = BigInt(c.toContractorDrops) + BigInt(c.toHomeownerDrops) + BigInt(c.fee) * BigInt(c.txs.length) + FEE_FLOOR;
+    if (await spareDrops(client, t) < need) fail("NOT_FUNDED", "the project account doesn't hold that much on top of the fee money later releases need");
   }
   const [info, now, { baseFee }] = [await accountInfo(client, t.projectAccount), await ledgerNow(client), await reserves(client)];
   if (info.result.account_data.Sequence !== c.startSequence) fail("STALE_PROPOSAL", "the project account has moved on since this proposal was made: make a new one");
