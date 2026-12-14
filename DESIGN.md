@@ -96,6 +96,7 @@ Amounts are visible on any public ledger, as stated in the README.
 | Anyone | Partial-payment trick | Payouts are plain XRP with no flags; the delivered amount is checked | `submitPayouts` |
 | Anyone | Use signed payouts after a refund (paying from other money in P) | Release payouts need a validated finish of that exact milestone's escrow into P | `submitPayouts` |
 | Anyone | Flood an account's history to hide a confirmation or finish | Checked by transaction hash; searches are bounded and fail closed | `holderConfirmed`, `submitPayouts` |
+| Anyone holding the signed payouts | Submit them before the escrow is finished, or let another payout take their place | A skipped payout counts as paid only if that very payout is on the ledger as a success; otherwise nothing is sent and its money waits in P for a held-money payout. A payout sent early from other money in P makes the release refuse, and the milestone stays refundable | `submitPayouts`, `release`, round 2 |
 | A payee account | Make payouts fail (deposit authorization, destination tags) | Checked at funding; at release, a refused share waits in P and the other share is paid | `submitPayouts`, `payHeld` |
 | A lying or flaky server | Fake success or a fake time | Validated results only, `LastLedgerSequence`, fee cap, unknown outcomes reported with the hash, ledger close time | `xrpl-safe.js` |
 | Logs | A release secret or seed ends up in a log | Redacting logger by key name, by shape and inside free text | `redact` |

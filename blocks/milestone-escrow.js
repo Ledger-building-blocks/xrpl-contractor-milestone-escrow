@@ -632,14 +632,26 @@ export async function submitPayouts(client, { proposal, combined, terms, finishH
     if (!(await finishedInto(client, { owner: c.owner, sequence: c.sequence }, c.amountDrops, t, finishHash))) fail("NOT_FINISHED", "the milestone was never released into the project account (it was refunded, or not found: pass the finish transaction's hash)");
   }
   if (!combined || combined.proposalId !== c.proposalId || !Array.isArray(combined.blobs) || combined.blobs.length !== c.txs.length) fail("BAD_SIGNATURES", "these signatures are for a different proposal");
-  // Payouts already applied (their sequence is used up) are skipped, so a payout run cut short can be finished safely.
+  // A payout whose sequence number is used up is skipped only if that very payout went through (looked up on the ledger
+  // by its own hash), so a payout run cut short can be finished safely. If another transaction took its place, or it
+  // failed on the ledger, it was never paid: nothing is sent and its money waits in the project account for a held
+  // proposal.
   const { base, inc } = await reserves(client), s = await accountInfo(client, t.projectAccount);
-  const seq = s.result.account_data.Sequence, todo = c.txs.map((tx, i) => [tx, combined.blobs[i]]).filter(([tx]) => tx.Sequence >= seq);
-  if (!todo.length) fail("DUPLICATE", "these payouts were already submitted");
+  const seq = s.result.account_data.Sequence, pairs = c.txs.map((tx, i) => [tx, combined.blobs[i]]);
+  const done = [];
+  for (const [tx, blob] of pairs.filter(([tx]) => tx.Sequence < seq)) {
+    let hash; try { hash = xrpl.hashes.hashSignedTx(blob); } catch (_) { fail("BAD_SIGNATURES", "a payout is malformed"); }
+    let r = null; try { r = (await client.request({ command: "tx", transaction: hash })).result; } catch (_) {}
+    const paid = r && r.validated === true && r.meta?.TransactionResult === "tesSUCCESS" && String(r.meta.delivered_amount) === tx.Amount;
+    if (!paid) fail("STALE_PROPOSAL", `the payout to the ${tx.Destination === t.contractor ? "contractor" : "homeowner"} was never made: the project account used its place for another transaction. Its money waits in the project account: pay it with a held proposal`);
+    done.push({ to: tx.Destination, amountDrops: tx.Amount, hash, alreadyPaid: true });
+  }
+  const todo = pairs.filter(([tx]) => tx.Sequence >= seq);
+  if (!todo.length) fail("DUPLICATE", "these payouts were already made", { payouts: done });
   if (todo[0][0].Sequence !== seq) fail("STALE_PROPOSAL", "the project account has moved on since this proposal was made");
   const need = base + inc + todo.reduce((n, [tx]) => n + BigInt(tx.Amount) + BigInt(tx.Fee), 0n);
   if (BigInt(s.result.account_data.Balance) < need) fail("NOT_FUNDED", "the project account doesn't hold the money to pay these out");
-  const out = [];
+  const out = [...done];
   for (const [tx, blob] of todo) {
     let d; try { d = xrpl.decode(blob); } catch (_) { fail("BAD_SIGNATURES", "a payout is malformed"); }
     const { Signers, ...bare } = d;
