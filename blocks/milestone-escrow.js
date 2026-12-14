@@ -112,7 +112,10 @@ export function makeTerms({ projectId, homeowner, contractor, inspector = null, 
   return checkTerms({ projectId, homeowner, contractor, inspector, arbiter, projectAccount, milestones: ms });
 }
 /** Check and normalize terms. Throws on anything malformed. */
-export function checkTerms(t) {
+export function checkTerms(input) {
+  if (!input || typeof input !== "object") fail("BAD_INPUT", "terms are missing");
+  // read every field exactly once (a getter or proxy can't pass a check with one value and be used with another)
+  let t; try { t = JSON.parse(JSON.stringify(input)); } catch (_) { fail("BAD_INPUT", "terms can't be read"); }
   if (!t || typeof t !== "object") fail("BAD_INPUT", "terms are missing");
   const out = {
     projectId: checkHex(t.projectId, 32, "project ID"),
@@ -442,10 +445,13 @@ function buildPayouts(core, t) {
     Memos: memo({ t: "pay", v: 1, p: core.projectId, m: core.milestone, q: core.proposalId, ...(core.evidenceHash ? { e: core.evidenceHash } : {}) }),
   }));
 }
-function normalizeCore(p, t) {
+function normalizeCore(input, t) {
+  if (!input || typeof input !== "object") fail("BAD_PROPOSAL", "proposal is missing");
+  // one snapshot, read once: no getter can answer differently between the checks and the payouts built from them
+  let text; try { text = JSON.stringify(input); } catch (_) { fail("BAD_PROPOSAL", "proposal can't be read"); }
+  if (typeof text !== "string" || text.length > MAX_PROPOSAL_BYTES) fail("BAD_PROPOSAL", "proposal is too large");
+  const p = JSON.parse(text);
   if (!p || typeof p !== "object") fail("BAD_PROPOSAL", "proposal is missing");
-  let size; try { size = JSON.stringify(p).length; } catch (_) { fail("BAD_PROPOSAL", "proposal can't be read"); }
-  if (size > MAX_PROPOSAL_BYTES) fail("BAD_PROPOSAL", "proposal is too large");
   const kind = KINDS.includes(p.kind) ? p.kind : fail("BAD_PROPOSAL", `kind must be one of ${KINDS.join(", ")}`);
   const c = {
     v: p.v === 1 ? 1 : fail("BAD_PROPOSAL", "unknown proposal version"), kind,
