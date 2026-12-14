@@ -190,10 +190,14 @@ export async function projectAccountProblems(client, address, parties) {
   // Only objects the project account itself created could move its money (a Check, a payment channel, an escrow, an
   // offer, a ticket...). Things others point AT it (the milestone escrows, a trust line) can't, and mustn't let a
   // stranger block the project by sending one.
+  // The ledger's own count of what the account owns leaves out what others point at it, so when it says "just the
+  // signer list" there is nothing to scan, and a stranger flooding it with incoming escrows can't block the project.
+  if (d.OwnerCount === 1 && lists.length === 1) return p;
   for (const o of await allObjects(client, address)) {
     if (o.LedgerEntryType === "SignerList" || o.LedgerEntryType === "RippleState") continue;
     if (o.Account === address || o.Owner === address) p.push(`it owns a ${o.LedgerEntryType}, which could move money without the signer list (it must own nothing but its signer list)`);
   }
+  if (!p.length && Number.isSafeInteger(d.OwnerCount) && d.OwnerCount > 1) p.push("it owns more ledger objects than its signer list");
   return p;
 }
 async function requireProjectAccount(client, address, parties) {
@@ -342,13 +346,21 @@ export async function milestoneProblems(client, ref, terms, index) {
   if (String(e.Condition || "").toUpperCase() !== m.condition) p.push(`milestone ${index}: the escrow isn't locked with its agreed condition`);
   if ((e.FinishAfter ?? null) !== m.finishAfter) p.push(`milestone ${index}: the start date isn't the agreed one`);
   if (e.CancelAfter !== m.cancelAfter) p.push(`milestone ${index}: the refund deadline isn't the agreed one`);
+  p.push(...await fundingTxProblems(client, r, t, index));
+  return p;
+}
+/** The reference's hash is the validated EscrowCreate that funded this milestone of this project, as agreed. */
+async function fundingTxProblems(client, r, t, index) {
+  const m = t.milestones[index];
   let tx;
   try { tx = await client.request({ command: "tx", transaction: r.hash }); } catch (_) {}
   const j = tx?.result?.tx_json || tx?.result, mm = j && readMemo(j);
-  if (!j || tx.result.validated !== true || j.TransactionType !== "EscrowCreate" || j.Account !== r.owner || (j.Sequence || j.TicketSequence) !== r.sequence)
-    p.push(`milestone ${index}: the transaction hash isn't this escrow's validated EscrowCreate`);
-  else if (!mm || mm.t !== "milestone" || mm.p !== t.projectId || mm.m !== index) p.push(`milestone ${index}: the escrow isn't marked with this project and milestone`);
-  return p;
+  if (!j || tx.result.validated !== true || tx.result.meta?.TransactionResult !== "tesSUCCESS" || j.TransactionType !== "EscrowCreate" || j.Account !== r.owner
+    || (j.Sequence || j.TicketSequence) !== r.sequence)
+    return [`milestone ${index}: the transaction hash isn't this escrow's validated EscrowCreate`];
+  if (!mm || mm.t !== "milestone" || mm.p !== t.projectId || mm.m !== index) return [`milestone ${index}: the escrow isn't marked with this project and milestone`];
+  if (j.Destination !== t.projectAccount || j.Amount !== m.amountDrops || String(j.Condition || "").toUpperCase() !== m.condition) return [`milestone ${index}: the escrow wasn't funded as agreed`];
+  return [];
 }
 /** The contractor's check before starting work: every milestone is funded as agreed, the project account is safe,
     and the inspector and arbiter confirmed holding the right release secrets (pass their confirmation hashes).
@@ -381,8 +393,10 @@ export async function milestoneStatus(client, ref, { terms } = {}) {
   const [e, now] = [await readMilestone(client, r), await ledgerNow(client)];
   if (!e) {
     if (!terms) return { state: "closed", now: now.closeTime };
-    const t = checkTerms(terms), m = t.milestones[ref?.index];
-    if (!m) fail("BAD_INPUT", "the reference has no valid milestone index");
+    const t = checkTerms(terms), rr = checkRef(ref), m = milestoneAt(t, rr.index);
+    // the reference must really be this milestone's funding, or a finished milestone could read as refunded
+    const fp = await fundingTxProblems(client, rr, t, rr.index);
+    if (fp.length) fail("BAD_INPUT", "the reference doesn't match the milestone: " + fp.join("; "));
     if (!(await finishedInto(client, r, m.amountDrops, t))) return { state: "refunded", now: now.closeTime };
     return { state: "finished", now: now.closeTime, heldDrops: (await spareDrops(client, t)).toString() };
   }

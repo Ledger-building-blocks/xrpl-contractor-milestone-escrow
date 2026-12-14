@@ -33,6 +33,8 @@ const F = await setupProject(client, w, [
   { amountDrops: "3000000", dueSeconds: 900, graceSeconds: 60 },
 ], log);
 const P = F.terms.projectAccount;
+await control("The project account's own owner count is 1 (its signer list), so the safety check needs no object scan", async () =>
+  (await client.request({ command: "account_info", account: P, ledger_index: "validated" })).result.account_data.OwnerCount === 1);
 const finishTx = (who, i, secret) => ({ TransactionType: "EscrowFinish", Account: w[who].address, Owner: F.refs[i].owner, OfferSequence: F.refs[i].sequence, Condition: F.terms.milestones[i].condition, Fulfillment: secret });
 // time-sensitive probes first (before milestone 0's start date and milestone 1's deadline)
 await attack("ledger", "Releasing milestone 0 with its right secret before its start date", () =>
@@ -64,6 +66,9 @@ await control("The failure-path milestone 0 is released after its start date (in
   const sigs = [await me.signRelease(client, p, w.contractor, F.terms), await me.signRelease(client, p, w.inspector, F.terms)];
   return (await me.release(client, w.inspector, { proposal: p, signatures: sigs, releaseSecret: F.secrets[0], terms: F.terms })).payouts.length === 1;
 });
+await control("Its status reads finished, with nothing left waiting in the project account but the fee money", async () => {
+  const s = await me.milestoneStatus(client, F.refs[0], { terms: F.terms }); return s.state === "finished" && BigInt(s.heldDrops) <= me.PROJECT_FEE_BUFFER;
+});
 
 /* ---- happy paths ---- */
 await control("A project on testnet: homeowner sign-off, inspector pass, and an arbiter's partial payment in a dispute", async () => {
@@ -79,6 +84,7 @@ await control("Default refund on testnet: nobody releases, and after the deadlin
 /* the failure-path milestone 1: nobody released it, so it is refunded after its deadline */
 await waitForLedgerTime(client, F.terms.milestones[1].cancelAfter);
 await control("The failure-path milestone 1 is refunded in full after its deadline", async () => (await me.refund(client, w.arbiter, F.refs[1])).refundedDrops === "3000000");
+await control("Its status reads refunded", async () => (await me.milestoneStatus(client, F.refs[1], { terms: F.terms })).state === "refunded");
 
 await client.disconnect();
 finish("testnet integration");

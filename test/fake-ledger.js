@@ -44,7 +44,7 @@ export class FakeLedger {
       case "ledger": return { result: { validated, ledger_index: this.index, ledger: { ledger_index: String(r.ledger_index === "validated" || r.ledger_index === undefined ? this.index : r.ledger_index), close_time: this.closeTimeAt(r.ledger_index) } } };
       case "account_info": {
         const a = this.accounts.get(r.account); if (!a) throw rippleErr("actNotFound");
-        const account_data = { Account: a.Account, Balance: a.Balance.toString(), Sequence: a.Sequence, Flags: a.Flags, OwnerCount: a.owner, ...(a.RegularKey ? { RegularKey: a.RegularKey } : {}) };
+        const account_data = { Account: a.Account, Balance: a.Balance.toString(), Sequence: a.Sequence, Flags: a.Flags, OwnerCount: a.owner + (a.extraObjects || []).filter(o => o.Account === r.account || o.Owner === r.account).length, ...(a.RegularKey ? { RegularKey: a.RegularKey } : {}) };
         const signer_lists = a.signerList ? [{ LedgerEntryType: "SignerList", SignerQuorum: a.signerList.quorum, SignerEntries: a.signerList.entries.map(e => ({ SignerEntry: { ...e } })) }] : [];
         return { result: { account_data, signer_lists, validated: true } };
       }
@@ -54,7 +54,9 @@ export class FakeLedger {
         if (a.signerList) objs.push({ LedgerEntryType: "SignerList", SignerQuorum: a.signerList.quorum });
         for (const e of this.escrows.values()) if (e.Account === r.account || e.Destination === r.account) objs.push({ LedgerEntryType: "Escrow", ...e });
         for (const o of a.extraObjects || []) objs.push(o);
-        return { result: { account_objects: objs } };
+        // pages of `limit` with a marker, like rippled
+        const start = r.marker ? r.marker.i : 0, limit = Math.min(r.limit ?? 200, 400), page = objs.slice(start, start + limit);
+        return { result: { account_objects: page, ...(start + limit < objs.length ? { marker: { i: start + limit } } : {}) } };
       }
       case "ledger_entry": {
         const e = this.escrows.get(`${r.escrow.owner}:${r.escrow.seq}`); if (!e) throw rippleErr("entryNotFound");
