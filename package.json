@@ -1,0 +1,22 @@
+{
+  "name": "xrpl-contractor-milestone-escrow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "xrpl": "5.4.0",
+    "@noble/hashes": "2.5.0"
+  },
+  "description": "Pay contractors per finished milestone on the XRP Ledger: one conditional escrow per milestone, sign-off or inspector release, refund deadline and arbiter dispute path.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "node scripts/lint.js",
+    "test": "node test/setup.test.js && node test/flows.test.js",
+    "test:testnet": "node test/testnet.integration.js",
+    "amendments": "node scripts/check-amendments.js",
+    "demo": "node demo/testnet-demo.js"
+  }
+}
