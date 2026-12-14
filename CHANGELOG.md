@@ -1,0 +1,45 @@
+# Changelog
+
+Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Problems are described only after they're fixed, in general terms, and each fix comes with a test that proves it (`test/attacksN.test.js`). The rounds themselves are summarised in [`SECURITY-LOG.md`](SECURITY-LOG.md).
+
+## 0.1.0 — first release (December 2026)
+
+The core building block: a locked-down project account with a weighted signer list (homeowner 2, contractor 2, inspector 1, arbiter 1, quorum 3), one escrow per milestone with its own release secret, an optional start date and an automatic refund deadline, salted commitments for scope documents and evidence, the inspector's and arbiter's on-ledger confirmation of their secrets, the contractor's check before starting work, payout proposals that every signer rebuilds before signing, an approver hook for an inspector's own rules, releasing, held-money payouts, the default refund, validated-only submitting and redacting logs. Six attack rounds; the fifth found only a minor problem and the sixth found nothing.
+
+### Round 6: checking the latest changes
+
+7 attacks; none got through (`test/attacks6.test.js`).
+
+- **Terms with amounts given as big integers** were refused after round 5's change. They work again; this was an honest-use regression, not a security problem.
+
+### Round 5: the refund race, errors, input, payees, the demo
+
+7 attacks; 1 minor problem before the fix (`test/attacks5.test.js`).
+
+- **Terms passed as a live object** could answer one way when checked and another way when used. Terms and proposals are now read once into a plain snapshot before any check.
+
+### Round 4: blocking a project from outside, status answers
+
+10 attacks; 2 problems before the fix (`test/attacks4.test.js`).
+
+- **Anyone could block a project** by opening thousands of escrows to the project account, so its safety check gave up. The check now goes by the account's own owner count, which leaves out what others point at it, and only lists objects when the account really owns more than its signer list.
+- **A closed milestone's status could be asked for with another milestone's reference**, so a finished milestone could read as refunded. The status now needs the reference's funding hash and checks it against that milestone's terms.
+
+### Round 3: setup, funding, timing, fee money, the repository
+
+21 attacks; 2 problems before the fix (`test/attacks3.test.js`).
+
+- **A held-money payout could spend the project account's fee money**, so later releases couldn't pay their fees. Held-money payouts now always leave half the fee buffer, enough for many later payouts.
+- **A test contained text shaped like a wallet seed** (it funded nothing). Tests now generate any seed they need at runtime.
+
+### Round 2: retries, input, lying servers, keys, privacy
+
+31 attacks; 1 problem before the fix, shown by 2 attacks (`test/attacks2.test.js`).
+
+- **A payout whose place in the project account's sequence was used by something else** (another payout, or its own failed early attempt) was skipped as if it had been paid. A skipped payout now counts as paid only if that very payout is on the ledger as a success; otherwise nothing is sent and the caller is told the money waits in the project account.
+
+### Round 1: the money paths
+
+44 attacks; 1 problem before the fix (`test/attacks1.test.js`).
+
+- **A milestone finished into the project account outside a release** (by a secret holder) only showed as "closed", so nobody would notice its automatic refund was gone. The status now says "finished" or "refunded" and how much waits in the project account, and terms with an inspector but no arbiter get a warning about it.
