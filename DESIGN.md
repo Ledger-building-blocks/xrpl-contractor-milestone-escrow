@@ -7,7 +7,7 @@ Home repair and building work is usually paid in one of two bad ways. Either the
 - each milestone's money is locked in its own escrow before work on it starts, so the contractor can see it's really there;
 - it's released when the homeowner signs off, or when an independent inspector signs that the work passed;
 - in a dispute, an arbiter both sides chose decides together with one side, including a partial payment;
-- if nobody releases a milestone by its deadline (plus a grace period), the money goes back to the homeowner, so it can never be stuck forever;
+- if nobody releases a milestone by its deadline (plus a grace period), the money goes back to the homeowner (the one exception, a secret holder finishing a milestone early, is in the threat model below);
 - neither side can take the money alone.
 
 ## Who uses it
@@ -100,7 +100,7 @@ Amounts are visible on any public ledger, as stated in the README.
 | A lying or flaky server | Fake success or a fake time | Validated results only, `LastLedgerSequence`, fee cap, unknown outcomes reported with the hash, ledger close time | `xrpl-safe.js` |
 | Logs | A release secret or seed ends up in a log | Redacting logger by key name, by shape and inside free text | `redact` |
 | Collusion: contractor + inspector, contractor + arbiter, homeowner + arbiter | Release or split against the other side | Not prevented: that's what choosing an inspector or arbiter means. Stated in the README | Trust assumption |
-| A leaked secret | Finish a milestone into P early | The money still can't leave P without weight 3; only the automatic refund of that milestone is lost | Design |
+| A secret holder, or a leaked secret | Finish a milestone into P early, outside a release | The money still can't leave P without weight 3, but that milestone's automatic refund is lost. `milestoneStatus` (with the terms) shows it as finished with the money held in P, and the homeowner plus the arbiter (or the inspector) can send it back with a held-money payout. Terms with an inspector but no arbiter get a warning, since there only the contractor or the inspector could co-sign that | Design, round 1 |
 | Supply chain | A hijacked dependency or workflow | Exact versions, lockfile with integrity, no install scripts, read-only CI, `npm audit` | `test/setup.test.js`, CI |
 
 ## Not in scope (yet)

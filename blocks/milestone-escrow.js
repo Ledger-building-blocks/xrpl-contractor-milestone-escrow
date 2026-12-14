@@ -364,15 +364,25 @@ export async function verifyProject(client, refs, terms, { confirmations = {} } 
 export function termsWarnings(terms) {
   const t = checkTerms(terms), w = [];
   if (!t.inspector && !t.arbiter) w.push("there is no inspector or arbiter: if the homeowner won't sign off, each milestone goes back to the homeowner at its deadline");
+  if (t.inspector && !t.arbiter) w.push("there is an inspector but no arbiter: if the inspector finishes a milestone early (outside a release), getting that money back needs the contractor's or the inspector's signature");
   t.milestones.forEach((m, i) => { if (m.finishAfter !== null && m.cancelAfter - m.finishAfter < DAY) w.push(`milestone ${i} has less than a day to be released`); });
   return w;
 }
 
-/** Where one milestone stands, by ledger time. */
-export async function milestoneStatus(client, ref) {
+/** Where one milestone stands, by ledger time. Give the terms to learn how a closed milestone ended: "finished" means
+    its money went into the project account (paid out, or still there waiting for signed payouts: heldDrops is the project account's spare balance, its fee money included),
+    "refunded" means it went back to the homeowner. A finished milestone is outside the deadline refund: money left in
+    the project account needs a held-money payout signed by the usual weight to move. */
+export async function milestoneStatus(client, ref, { terms } = {}) {
   const r = { owner: ref?.owner, sequence: ref?.sequence };
   const [e, now] = [await readMilestone(client, r), await ledgerNow(client)];
-  if (!e) return { state: "closed", now: now.closeTime };
+  if (!e) {
+    if (!terms) return { state: "closed", now: now.closeTime };
+    const t = checkTerms(terms), m = t.milestones[ref?.index];
+    if (!m) fail("BAD_INPUT", "the reference has no valid milestone index");
+    if (!(await finishedInto(client, r, m.amountDrops, t))) return { state: "refunded", now: now.closeTime };
+    return { state: "finished", now: now.closeTime, heldDrops: (await spareDrops(client, t)).toString() };
+  }
   const state = e.FinishAfter !== undefined && now.closeTime <= e.FinishAfter ? "not-yet" : now.closeTime <= e.CancelAfter ? "releasable" : "refundable";
   return { state, now: now.closeTime, finishAfter: e.FinishAfter ?? null, cancelAfter: e.CancelAfter, amountDrops: e.Amount };
 }
