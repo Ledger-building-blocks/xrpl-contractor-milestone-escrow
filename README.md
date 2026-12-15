@@ -71,7 +71,7 @@ The ledger shows the account addresses and the signer list, each milestone's amo
 - **The inspector and arbiter are trusted roles.** The contractor plus the inspector can release a milestone, and the arbiter plus either side can release or split one. Choose people both sides trust.
 - **The release secrets matter.** The homeowner, inspector and arbiter hold them. A holder can't pay anyone with them, but could release a milestone into the project account early. The money then still needs the usual signatures to leave, but that milestone's automatic refund no longer applies. The status shows it, and the homeowner plus the arbiter (or the inspector) can send it back.
 - **Without an inspector or arbiter**, a milestone the homeowner won't sign off goes back to the homeowner at its deadline. With an inspector but no arbiter, the terms come with a warning.
-- **One server is trusted** for reads, and only validated results count. A real deployment should read from more than one.
+- **One server is trusted** for reads, and only validated results count. A real deployment should read from more than one. `blocks/ledger-quorum.js` reads from several servers at once and stops if they disagree.
 - **One-time action IDs** are kept in memory in the examples. A real deployment passes a store with an atomic `claim(id)` backed by a database.
 
 ## How it's been tested
@@ -81,6 +81,23 @@ The ledger shows the account addresses and the signer list, each milestone's amo
 - Testnet checks of both stories and the main failure paths, on every push.
 - CI runs lint, all tests and `npm audit` on every push and pull request, with read-only permissions. Dependencies are pinned and locked; install scripts don't run.
 
+## Reading from more than one server
+
+By default every read trusts the one server you connect to. `blocks/ledger-quorum.js` takes that trust away: give it two or more independent servers and use the result anywhere a `client` is expected.
+
+```js
+import xrpl from "xrpl";
+import { quorumClient } from "./blocks/ledger-quorum.js";
+
+const client = quorumClient([
+  new xrpl.Client("wss://s.altnet.rippletest.net:51233"),
+  new xrpl.Client("wss://testnet.xrpl-labs.com"),
+]);
+await client.connect();
+```
+
+Every read is pinned to the same validated ledger on all the servers, and the answers must match or the read stops with an error. A submitted transaction's final result is confirmed on the other servers too. The same server given twice is refused. `test/ledger-quorum.test.js` runs 20 lying-server attacks against it (hidden records, invented records, a wrong balance, a server that is behind, a different network), all blocked.
+
 ## Future tech
 
 - **Token Escrow (XLS-85):** hold milestones in a stablecoin instead of XRP.
@@ -88,7 +105,6 @@ The ledger shows the account addresses and the signer list, each milestone's amo
 - **Smart Escrows:** let each escrow check the agreed payout itself, without a project account.
 - **XRPL Credentials:** show that an inspector is licensed, or that an arbiter is a recognised mediator, and let a permits add-on plug its inspection results into the approver hook.
 - **Sealed delivery of the release secrets** to the inspector and arbiter, encrypted to them alone.
-- **Several servers:** read from two or more independent servers and compare.
 
 ## Security
 
