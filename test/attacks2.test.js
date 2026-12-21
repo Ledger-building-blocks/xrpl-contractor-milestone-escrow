@@ -134,7 +134,7 @@ await attack("server", "A server that claims a milestone's escrow was finished i
 });
 await attack("server", "A lost answer on the finish, then a second release attempt (must not finish twice or report success it can't know)", async () => {
   const c = await project(); const r = await signed(c, 0); c.L.dropNextResponse = true;
-  try { await me.release(c.L, c.homeowner, args(c, 0, r.p, r.sigs)); } catch (e) { if (e.code !== "UNKNOWN_OUTCOME") return true; }
+  await me.release(c.L, c.homeowner, args(c, 0, r.p, r.sigs));
   try { await me.release(c.L, c.homeowner, args(c, 0, r.p, r.sigs)); return true; } catch (_) {}
   const out = await me.submitPayouts(c.L, { proposal: r.p, combined: me.combineSignatures(r.p, r.sigs, c.terms), terms: c.terms });
   return out.length !== 1;
