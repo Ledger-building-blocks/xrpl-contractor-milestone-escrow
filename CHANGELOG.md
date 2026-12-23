@@ -2,6 +2,10 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Problems are described only after they're fixed, in general terms, and each fix comes with a test that proves it (`test/attacksN.test.js`). The rounds themselves are summarised in [`SECURITY-LOG.md`](SECURITY-LOG.md).
 
+## Garbage-in check (December 2026)
+
+`sameSecret` no longer says two missing values, two empty strings or two non-strings are the same secret (`test/garbage.test.js`). No caller passed it such values; this closes it at the helper.
+
 ## Outside attack round 7 (December 22, 2026)
 
 - `milestoneStatus` said "refunded" for a milestone released into the project account whenever its finish didn't turn up in the first 50 pages of the homeowner's history. Anyone can make that history that long for a few drops a transaction (checked on Testnet). "Refunded" now needs the refund's own transaction; a history too long to search fails with `HISTORY_TOO_LONG`, and `endHash` (the hash of the transaction that finished or refunded the milestone) answers without searching.
