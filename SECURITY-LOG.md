@@ -22,3 +22,7 @@ The Testnet checks send the main failure paths straight to the ledger, without t
 ## Known limits
 
 These are design choices, stated in the README, not open problems: an inspector or arbiter together with one side can release against the other (that's what choosing them means); a secret holder can finish a milestone into the project account early, which keeps the money there under the signer list but ends that milestone's automatic refund (it shows in the status and can be sent back with a held-money payout); proposals made at the same time go stale once one of them is paid, so the next one is proposed again; reads trust one server; and the example one-time ID store is in memory.
+
+## Round 8 (Dec 23): the checks no test was watching
+
+Round 8 (Dec 23, `test/attacks8.test.js`): the checks no test was watching. Every fail-closed check in the code was switched off, one at a time, and the whole suite run. A check that could be switched off without a test failing got an attack of its own. No hole was found. 13 attacks, all blocked; 1 honest check. Each new attack was run with its check off (it got through) and on (blocked).

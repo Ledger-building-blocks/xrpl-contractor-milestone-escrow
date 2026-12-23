@@ -2,6 +2,10 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Problems are described only after they're fixed, in general terms, and each fix comes with a test that proves it (`test/attacksN.test.js`). The rounds themselves are summarised in [`SECURITY-LOG.md`](SECURITY-LOG.md).
 
+## Round 8: the checks no test was watching (December 2026)
+
+Round 8 (Dec 23, `test/attacks8.test.js`): the checks no test was watching. Every fail-closed check in the code was switched off, one at a time, and the whole suite run. A check that could be switched off without a test failing got an attack of its own. No hole was found. 13 attacks, all blocked; 1 honest check. Each new attack was run with its check off (it got through) and on (blocked).
+
 ## Garbage-in check (December 2026)
 
 `sameSecret` no longer says two missing values, two empty strings or two non-strings are the same secret (`test/garbage.test.js`). No caller passed it such values; this closes it at the helper.
