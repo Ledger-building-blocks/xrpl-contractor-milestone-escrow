@@ -2,6 +2,11 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Problems are described only after they're fixed, in general terms, and each fix comes with a test that proves it (`test/attacksN.test.js`). The rounds themselves are summarised in [`SECURITY-LOG.md`](SECURITY-LOG.md).
 
+## Outside attack round 7 (December 22, 2026)
+
+- `milestoneStatus` said "refunded" for a milestone released into the project account whenever its finish didn't turn up in the first 50 pages of the homeowner's history. Anyone can make that history that long for a few drops a transaction (checked on Testnet). "Refunded" now needs the refund's own transaction; a history too long to search fails with `HISTORY_TOO_LONG`, and `endHash` (the hash of the transaction that finished or refunded the milestone) answers without searching.
+- 4 attacks (all 4 got through before), 4 honest checks, in `test/attacks7.test.js`.
+
 ## Lying-server guard (December 2026)
 
 Added `blocks/ledger-quorum.js`: read through two or more independent servers that must agree, with every read pinned to the same validated ledger and every submitted transaction's result confirmed on the other servers. `test/ledger-quorum.test.js` runs 20 lying-server attacks against it, all blocked, plus 6 honest checks.

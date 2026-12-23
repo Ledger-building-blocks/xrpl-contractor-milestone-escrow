@@ -387,11 +387,12 @@ export function termsWarnings(terms) {
   return w;
 }
 
-/** Where one milestone stands, by ledger time. Give the terms to learn how a closed milestone ended: "finished" means
+/** Where one milestone stands, by ledger time. Give the terms to learn how a closed milestone ended (and, if the
+    homeowner's history is too long to search, endHash: the hash of the transaction that finished or refunded it): "finished" means
     its money went into the project account (paid out, or still there waiting for signed payouts: heldDrops is the project account's spare balance, its fee money included),
     "refunded" means it went back to the homeowner. A finished milestone is outside the deadline refund: money left in
     the project account needs a held-money payout signed by the usual weight to move. */
-export async function milestoneStatus(client, ref, { terms } = {}) {
+export async function milestoneStatus(client, ref, { terms, endHash = null } = {}) {
   const r = { owner: ref?.owner, sequence: ref?.sequence };
   const [e, now] = [await readMilestone(client, r), await ledgerNow(client)];
   if (!e) {
@@ -400,7 +401,10 @@ export async function milestoneStatus(client, ref, { terms } = {}) {
     // the reference must really be this milestone's funding, or a finished milestone could read as refunded
     const fp = await fundingTxProblems(client, rr, t, rr.index);
     if (fp.length) fail("BAD_INPUT", "the reference doesn't match the milestone: " + fp.join("; "));
-    if (!(await finishedInto(client, r, m.amountDrops, t))) return { state: "refunded", now: now.closeTime };
+    // outside round (Dec 22): "refunded" needs proof of the refund, as "finished" needs proof of the finish. Before, a
+    // finish the search didn't find (anyone can bury it under junk in the homeowner's history) read as "refunded"
+    const end = await escrowEnd(client, r, m.amountDrops, t, endHash);
+    if (end === "refunded") return { state: "refunded", now: now.closeTime };
     return { state: "finished", now: now.closeTime, heldDrops: (await spareDrops(client, t)).toString() };
   }
   const state = e.FinishAfter !== undefined && now.closeTime <= e.FinishAfter ? "not-yet" : now.closeTime <= e.CancelAfter ? "releasable" : "refundable";
@@ -425,6 +429,32 @@ async function finishedInto(client, ref, amountDrops, t, finishHash = null) {
     marker = r.result.marker; if (!marker) break;
   }
   return false;
+}
+/** How a closed milestone's escrow ended: "finished" (a validated, successful EscrowFinish into the project account) or
+    "refunded" (a validated, successful EscrowCancel), each proven by its own transaction, found by endHash or by
+    searching the owner's history, where every finish or cancel of their escrow appears. Fails with HISTORY_TOO_LONG
+    rather than guess when the search can't reach the end of that history. */
+async function escrowEnd(client, ref, amountDrops, t, endHash = null) {
+  const isFinish = (tx, meta, validated) => validated === true && tx?.TransactionType === "EscrowFinish" && tx.Owner === ref.owner && tx.OfferSequence === ref.sequence
+    && meta?.TransactionResult === "tesSUCCESS" && xrpChange(meta, t.projectAccount) === BigInt(amountDrops);
+  const isCancel = (tx, meta, validated) => validated === true && tx?.TransactionType === "EscrowCancel" && tx.Owner === ref.owner && tx.OfferSequence === ref.sequence
+    && meta?.TransactionResult === "tesSUCCESS";
+  const which = (tx, meta, validated) => isFinish(tx, meta, validated) ? "finished" : isCancel(tx, meta, validated) ? "refunded" : null;
+  if (endHash != null) {
+    checkHex(endHash, 32, "end transaction hash");
+    let r; try { r = await client.request({ command: "tx", transaction: endHash }); } catch (_) { fail("BAD_INPUT", "that transaction isn't on this server"); }
+    const w = which(r.result.tx_json || r.result, r.result.meta, r.result.validated);
+    if (!w) fail("BAD_INPUT", "that transaction didn't finish or refund this milestone");
+    return w;
+  }
+  let marker;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const r = await client.request({ command: "account_tx", account: ref.owner, ledger_index_min: -1, ledger_index_max: -1, limit: 200, marker });
+    for (const e of r.result.transactions || []) { const w = which(e.tx_json || e.tx, e.meta, e.validated); if (w) return w; }
+    marker = r.result.marker; if (!marker) break;
+  }
+  if (marker) fail("HISTORY_TOO_LONG", "the homeowner's history is too long to search (it may have been flooded): give endHash, the hash of the transaction that finished or refunded this milestone");
+  fail("NOT_VALIDATED", "the milestone's escrow is gone, but this server shows neither its finish nor its refund: try another server");
 }
 /** Money in the project account beyond its reserves (what a "held" proposal may pay out). */
 async function spareDrops(client, t) {

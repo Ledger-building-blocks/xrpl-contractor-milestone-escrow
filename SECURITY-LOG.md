@@ -11,6 +11,7 @@ One entry per attack round, in general terms. Each round was run against the cod
 | 4 | Blocking a project from outside, status answers for the wrong milestone, overlapping proposals, what anyone can read on-ledger | 10 | 3 | Yes |
 | 5 | A release racing the refund deadline, secrets in errors when the ledger refuses a finish, input that reads differently each time, payees whose accounts disappear, the demo's output | 7 | 1 | No (minor) |
 | 6 | A check on rounds 4 and 5's changes, two secret holders releasing at once from different machines, a server lying about what the project account owns, the edges of the fee money | 7 | 0 | No |
+| 7 (outside, Dec 22) | A stranger burying how a milestone ended under junk in the homeowner's history, and the wrong transaction given as the end of a milestone | 4 | 4 | Yes: a released milestone read as "refunded" once the homeowner's history was too long to search (it can be flooded for a few drops a transaction). "Refunded" now needs proof of the refund, and a history too long to search gives HISTORY_TOO_LONG with a way to give the ending transaction's hash |
 
 After round 6 every attack is blocked and every honest-use check works. Round 5 found only a minor problem; round 6 was run to check round 4's and round 5's changes, found no way through, and caught one honest-use regression from round 5, fixed before release.
 
