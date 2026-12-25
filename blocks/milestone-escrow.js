@@ -86,6 +86,9 @@ const SCOPE_TAG = utf8ToBytes("xrpl-cme/commit/v1");
 /** A salted commitment to a document (a milestone's written scope, a sign-off note, an inspection report). Only the
     hash goes on-ledger; keep the salt with the document. Without the salt nobody can guess a short text from the hash. */
 export function commitDocument(doc, salt = bytesToHex(randomBytes(32))) {
+  // Outside review (Dec 24-25): text with half of a surrogate pair in it is turned into U+FFFD when encoded, so two
+  // different texts had the same commitment. Such text is refused; pass the document's bytes if that is what it holds.
+  if (typeof doc === "string" && !doc.isWellFormed()) fail("BAD_INPUT", "document text holds a broken character (half of a surrogate pair): fix the text, or commit to the document's bytes");
   const bytes = typeof doc === "string" ? utf8ToBytes(doc) : doc instanceof Uint8Array ? doc : fail("BAD_INPUT", "document must be text or bytes");
   if (bytes.length > 50_000_000) fail("BAD_INPUT", "document is too large");
   const s = hexToBytes(checkHex(salt, 32, "salt"));
@@ -463,6 +466,52 @@ async function spareDrops(client, t) {
   return BigInt(s.result.account_data.Balance) - base - inc;
 }
 
+const MAX_HISTORY_PAGES = 5000;
+/** How much of THIS project's milestone money is waiting in the project account.
+    Outside review (Dec 24-25): a held proposal names no milestone, and was capped only at the account's balance. If the
+    same parties used one project account for two projects, a held proposal under project B's terms could pay out
+    project A's money (and the payout's memo then named the wrong project).
+    Now a held proposal can pay only what this project's own milestones delivered into the account (escrows funded with
+    this project's ID and finished), less everything the account has sent since. Payouts of the proposal being checked
+    (sequence `ownFrom` and up) aren't counted against itself, so a run cut short can be finished.
+    Money sent to the project account any other way (a top-up) pays fees; it can't be paid out with a held proposal.
+    One project account shared by several projects is NOT supported: every project's count includes the others'
+    payouts, which can refuse an honest release but never overpay one.
+    The read never guesses: a history too long to read (anyone can lengthen it with dust) stops with TOO_MUCH_HISTORY,
+    and a bigger historyPages reads further. */
+async function projectHeldLeft(client, t, ownFrom = null, historyPages = MAX_PAGES) {
+  if (!Number.isSafeInteger(historyPages) || historyPages < 1 || historyPages > MAX_HISTORY_PAGES) fail("BAD_INPUT", `historyPages must be 1 to ${MAX_HISTORY_PAGES}`);
+  const mine = new Set(), finishes = [];
+  let sent = 0n, marker;
+  for (let page = 0; ; page++) {
+    if (page >= historyPages) fail("TOO_MUCH_HISTORY", `the project account's history is longer than ${historyPages} pages (it may have been flooded): pass a bigger historyPages`);
+    const r = await client.request({ command: "account_tx", account: t.projectAccount, ledger_index_min: -1, ledger_index_max: -1, forward: true, limit: 200, marker });
+    if (!Array.isArray(r.result.transactions)) fail("BAD_SERVER", "the project account's history is missing or malformed");
+    for (const e of r.result.transactions) {
+      const tx = e.tx_json || e.tx;
+      if (!tx || e.validated !== true) fail("BAD_SERVER", "the project account's history holds an unvalidated or malformed entry");
+      if (e.meta?.TransactionResult !== "tesSUCCESS") continue;                 // a failed transaction only cost its sender the fee
+      if (tx.TransactionType === "EscrowCreate" && tx.Account === t.homeowner && tx.Destination === t.projectAccount) {
+        const m = readMemo(tx);
+        if (m && m.t === "milestone" && m.v === 1 && m.p === t.projectId) mine.add(`${tx.Account}:${tx.Sequence || tx.TicketSequence}`);
+      } else if (tx.TransactionType === "EscrowFinish") {
+        finishes.push({ seq: `${tx.Owner}:${tx.OfferSequence}`, drops: xrpChange(e.meta, t.projectAccount) + (tx.Account === t.projectAccount ? BigInt(tx.Fee ?? 0) : 0n) });
+      }
+      if (tx.Account === t.projectAccount && !(Number.isSafeInteger(ownFrom) && Number.isSafeInteger(tx.Sequence) && tx.Sequence >= ownFrom)) {
+        const out = -xrpChange(e.meta, t.projectAccount) - BigInt(tx.Fee ?? 0);
+        if (out > 0n) sent += out;
+      }
+    }
+    marker = r.result.marker; if (!marker) break;
+  }
+  const arrived = finishes.reduce((n, f) => mine.has(f.seq) && f.drops > 0n ? n + f.drops : n, 0n);
+  return arrived > sent ? arrived - sent : 0n;
+}
+async function heldCoveredOrFail(client, t, payDrops, ownFrom, historyPages) {
+  const left = await projectHeldLeft(client, t, ownFrom, historyPages);
+  if (payDrops > left) fail("NOT_FUNDED", `only ${left} drops of this project's milestone money are waiting in the project account: a held proposal can't pay more than that`);
+}
+
 const coreKeys = ["v", "kind", "projectId", "milestone", "owner", "sequence", "escrowHash", "amountDrops", "projectAccount", "toContractorDrops", "toHomeownerDrops", "evidenceHash", "startSequence", "lastLedgerSequence", "fee", "nonce"];
 function proposalIdOf(core) { return bytesToHex(sha256(utf8ToBytes(JSON.stringify(["xrpl-cme/proposal/v1", ...coreKeys.map(k => core[k])])))).toUpperCase(); }
 /** Rebuild the payout transactions from the proposal's core fields alone. Every signer does this, so nobody signs a
@@ -548,25 +597,27 @@ export async function proposeRelease(client, { terms, ref, index, toContractorDr
 }
 /** Propose paying out money already waiting in the project account (a payee refused a payout, or a payout run was cut
     short after the escrow was finished). Paid with payHeld(). */
-export async function proposeHeld(client, { terms, toContractorDrops, toHomeownerDrops, evidenceHash = null, windowLedgers = 1800 }) {
+export async function proposeHeld(client, { terms, toContractorDrops, toHomeownerDrops, evidenceHash = null, windowLedgers = 1800, historyPages }) {
   const t = checkTerms(terms);
   await requireProjectAccount(client, t.projectAccount, t);
   const p = await makeProposal(client, t, { kind: "held", toContractorDrops: checkDrops(toContractorDrops, "amount to contractor", { min: 0n }),
     toHomeownerDrops: checkDrops(toHomeownerDrops, "amount to homeowner", { min: 0n }), evidenceHash }, windowLedgers);
   const need = BigInt(p.toContractorDrops) + BigInt(p.toHomeownerDrops) + BigInt(p.fee) * BigInt(p.txs.length) + FEE_FLOOR;
   if (await spareDrops(client, t) < need) fail("NOT_FUNDED", "the project account doesn't hold that much on top of the fee money later releases need");
+  await heldCoveredOrFail(client, t, BigInt(p.toContractorDrops) + BigInt(p.toHomeownerDrops), p.startSequence, historyPages);
   return p;
 }
 
 /** Everything a signer (or the submitter) checks: the proposal rebuilds exactly, matches the terms and the ledger, and
     can still be applied. Returns the normalized proposal. */
-export async function checkProposal(client, proposal, terms) {
+export async function checkProposal(client, proposal, terms, { historyPages } = {}) {
   const t = checkTerms(terms), c = normalizeCore(proposal, t);
   if (c.kind === "release") await escrowOnLedgerOrFail(client, c, t);
   else {
     await requireProjectAccount(client, t.projectAccount, t);
     const need = BigInt(c.toContractorDrops) + BigInt(c.toHomeownerDrops) + BigInt(c.fee) * BigInt(c.txs.length) + FEE_FLOOR;
     if (await spareDrops(client, t) < need) fail("NOT_FUNDED", "the project account doesn't hold that much on top of the fee money later releases need");
+    await heldCoveredOrFail(client, t, BigInt(c.toContractorDrops) + BigInt(c.toHomeownerDrops), c.startSequence, historyPages);
   }
   const [info, now, { baseFee }] = [await accountInfo(client, t.projectAccount), await ledgerNow(client), await reserves(client)];
   if (info.result.account_data.Sequence !== c.startSequence) fail("STALE_PROPOSAL", "the project account has moved on since this proposal was made: make a new one");
@@ -579,9 +630,9 @@ export async function checkProposal(client, proposal, terms) {
 /** Sign a proposal (any signer-list member). Re-checks everything on the ledger, then runs the signer's own approval
     checks (the approver hook): each is `async ({ terms, proposal, signer }) => string[]` and any problem refuses the
     signature. A permits/inspections tool plugs in here; nothing in this add-on depends on one. */
-export async function signRelease(client, proposal, wallet, terms, { checks = [] } = {}) {
+export async function signRelease(client, proposal, wallet, terms, { checks = [], historyPages } = {}) {
   await requireTestNetwork(client);
-  const t = checkTerms(terms), c = await checkProposal(client, proposal, t);
+  const t = checkTerms(terms), c = await checkProposal(client, proposal, t, { historyPages });
   if (!signersOf(t).some(s => s.account === wallet.address)) fail("WRONG_SIGNER", "this account isn't on the project account's signer list");
   if (!Array.isArray(checks) || checks.some(f => typeof f !== "function")) fail("BAD_INPUT", "checks must be a list of functions");
   const { txs, ...view } = c;
@@ -678,8 +729,9 @@ const PAYEE_REFUSED = ["tecDST_TAG_NEEDED", "tecNO_PERMISSION", "tecNO_DST", "te
 /** Submit the fully signed payouts. Also finishes a release whose EscrowFinish went through but whose payouts didn't
     (for example after a dropped connection). A release's payouts refuse unless that milestone's escrow is already in
     the project account, so they can never be paid out of other money. */
-export async function submitPayouts(client, { proposal, combined, terms, finishHash = null }, { log } = {}) {
+export async function submitPayouts(client, { proposal, combined, terms, finishHash = null, historyPages }, { log } = {}) {
   const t = checkTerms(terms), c = normalizeCore(proposal, t);
+  if (c.kind === "held") await heldCoveredOrFail(client, t, BigInt(c.toContractorDrops) + BigInt(c.toHomeownerDrops), c.startSequence, historyPages);
   if (c.kind === "release") {
     if (await readMilestone(client, { owner: c.owner, sequence: c.sequence })) fail("NOT_FINISHED", "the milestone is still in escrow: use release()");
     if (!(await finishedInto(client, { owner: c.owner, sequence: c.sequence }, c.amountDrops, t, finishHash))) fail("NOT_FINISHED", "the milestone was never released into the project account (it was refunded, or not found: pass the finish transaction's hash)");
@@ -726,15 +778,15 @@ export async function submitPayouts(client, { proposal, combined, terms, finishH
 }
 
 /** Pay out a "held" proposal (money already in the project account), signed to the quorum. Anyone can submit it. */
-export async function payHeld(client, submitter, { proposal, signatures, terms }, { processed, log } = {}) {
+export async function payHeld(client, submitter, { proposal, signatures, terms, historyPages }, { processed, log } = {}) {
   await requireTestNetwork(client);
-  const t = checkTerms(terms), c = await checkProposal(client, proposal, t);
+  const t = checkTerms(terms), c = await checkProposal(client, proposal, t, { historyPages });
   if (c.kind !== "held") fail("BAD_PROPOSAL", "this proposal releases a milestone: use release()");
   const combined = combineSignatures(c, signatures, t);
   for (const k of combined.keys) if (!await keyAllowed(client, k.account, k.key)) fail("BAD_SIGNATURES", `${k.account} signed with a key that can't sign for it`);
   const id = "held:" + c.proposalId;
   await claimOnce(processed, id);
-  try { return { payouts: await submitPayouts(client, { proposal: c, combined, terms: t }, { log }) }; }
+  try { return { payouts: await submitPayouts(client, { proposal: c, combined, terms: t, historyPages }, { log }) }; }
   catch (err) { if (err.code !== "UNKNOWN_OUTCOME") await processed?.delete?.(id); throw err; }
 }
 

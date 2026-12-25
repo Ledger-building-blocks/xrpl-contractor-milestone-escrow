@@ -101,7 +101,8 @@ export class FakeLedger {
     this.advance(4);
     const rec = { tx: { ...tx, hash }, meta, hash, ledger_index: this.index, close_time: this.closeTime };
     this.txs.set(hash, rec);
-    for (const k of new Set([tx.Account, tx.Destination, tx.Owner].filter(Boolean))) { if (!this.byAccount.has(k)) this.byAccount.set(k, []); this.byAccount.get(k).push(hash); }
+    // like rippled: a transaction is in the history of every account it touched (an escrow finish is in its destination's)
+    for (const k of new Set([tx.Account, tx.Destination, tx.Owner, ...meta.AffectedNodes.map(n => n.ModifiedNode?.FinalFields?.Account)].filter(Boolean))) { if (!this.byAccount.has(k)) this.byAccount.set(k, []); this.byAccount.get(k).push(hash); }
     if (this.dropNextResponse) { this.dropNextResponse = false; throw new Error("websocket was closed"); }
     return { result: { validated: true, meta, hash, ledger_index: this.index, tx_json: { ...tx }, close_time_iso: xrpl.rippleTimeToISOTime(this.closeTime) } };
   }

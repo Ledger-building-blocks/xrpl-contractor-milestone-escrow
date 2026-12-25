@@ -26,3 +26,7 @@ These are design choices, stated in the README, not open problems: an inspector 
 ## Round 8 (Dec 23): the checks no test was watching
 
 Round 8 (Dec 23, `test/attacks8.test.js`): the checks no test was watching. Every fail-closed check in the code was switched off, one at a time, and the whole suite run. A check that could be switched off without a test failing got an attack of its own. No hole was found. 13 attacks, all blocked; 1 honest check. Each new attack was run with its check off (it got through) and on (blocked).
+
+## Attack round 9 (Dec 25): outside review
+
+Attack round 9 (Dec 25, `test/attacks9.test.js`): a second AI was given the repo cold. 13 attacks, all 13 got through before the fixes: held-money payouts that weren't tied to the project whose milestone delivered the money (one project account used for two projects), held payouts reaching into the fee money, and a broken character in a committed document. In this file a crash counts as "got through", and a refusal counts only with the right error code. The fixes are in the changelog.

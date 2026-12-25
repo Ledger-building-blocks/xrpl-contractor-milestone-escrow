@@ -45,10 +45,12 @@ await attack("fees", "A held payout one drop past the fee money", async () => {
   const fee = 50n, amt = spare - me.FEE_FLOOR - fee + 1n;
   return !(await refusedWith("NOT_FUNDED", () => me.proposeHeld(c.L, { terms: c.terms, toContractorDrops: "0", toHomeownerDrops: amt.toString() })));
 });
-await control("A held payout exactly at the fee money's edge works", async () => {
+// Since round 9 a held payout can pay only the milestone money waiting in the account, never the fee money itself,
+// so the edge is the milestone's amount (one drop more is refused in attacks9).
+await control("A held payout of everything a finished milestone delivered works", async () => {
   const c = await project();
   await submit(c.L, c.inspector, { TransactionType: "EscrowFinish", Account: c.inspector.address, Owner: c.refs[0].owner, OfferSequence: c.refs[0].sequence, Condition: c.terms.milestones[0].condition, Fulfillment: c.secrets[0] });
-  const spare = bal(c, c.terms.projectAccount) - 1200000n, amt = spare - me.FEE_FLOOR - 50n;
+  const amt = BigInt(c.terms.milestones[0].amountDrops);
   const h = await me.proposeHeld(c.L, { terms: c.terms, toContractorDrops: "0", toHomeownerDrops: amt.toString() });
   const sigs = [await me.signRelease(c.L, h, c.homeowner, c.terms), await me.signRelease(c.L, h, c.arbiter, c.terms)];
   return (await me.payHeld(c.L, c.arbiter, { proposal: h, signatures: sigs, terms: c.terms })).payouts.length === 1;
