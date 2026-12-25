@@ -77,7 +77,7 @@ The ledger shows the account addresses and the signer list, each milestone's amo
 ## How it's been tested
 
 - 34 honest-use checks and 8 setup checks.
-- Eight rounds of deliberate attacks (137 attacks), each run after the last round's fixes. 8 problems were found and fixed; the fifth round found one minor problem, the sixth found none, the seventh (an outside round) found one, and the eighth (an attack for every check no test was watching) found none. A ninth round (13 more attacks, from an outside review by a second AI) found 2 more problems; all 13 got through before the fixes. Use one project account per project: sharing one between projects is not supported. The rounds are in [`SECURITY-LOG.md`](SECURITY-LOG.md), the fixes in [`CHANGELOG.md`](CHANGELOG.md).
+- Eight rounds of deliberate attacks (137 attacks), each run after the last round's fixes. 8 problems were found and fixed; the fifth round found one minor problem, the sixth found none, the seventh (an outside round) found one, and the eighth (an attack for every check no test was watching) found none. A ninth round (16 more attacks, from an outside review by a second AI) found 3 more problems; all 16 got through before the fixes. Use one project account per project: sharing one between projects is not supported. The rounds are in [`SECURITY-LOG.md`](SECURITY-LOG.md), the fixes in [`CHANGELOG.md`](CHANGELOG.md).
 - Testnet checks of both stories and the main failure paths, on every push.
 - CI runs lint, all tests and `npm audit` on every push and pull request, with read-only permissions. Dependencies are pinned and locked; install scripts don't run.
 

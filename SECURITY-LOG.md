@@ -29,4 +29,4 @@ Round 8 (Dec 23, `test/attacks8.test.js`): the checks no test was watching. Ever
 
 ## Attack round 9 (Dec 25): outside review
 
-Attack round 9 (Dec 25, `test/attacks9.test.js`): a second AI was given the repo cold. 13 attacks, all 13 got through before the fixes: held-money payouts that weren't tied to the project whose milestone delivered the money (one project account used for two projects), held payouts reaching into the fee money, and a broken character in a committed document. In this file a crash counts as "got through", and a refusal counts only with the right error code. The fixes are in the changelog.
+Attack round 9 (Dec 25, `test/attacks9.test.js`): a second AI was given the repo cold. 16 attacks, all 16 got through before the fixes: held-money payouts that weren't tied to the project whose milestone delivered the money (one project account used for two projects), held payouts reaching into the fee money, and a broken character in a committed document. In this file a crash counts as "got through", and a refusal counts only with the right error code. The fixes are in the changelog.

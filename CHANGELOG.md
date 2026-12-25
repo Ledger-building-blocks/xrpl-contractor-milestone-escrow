@@ -4,12 +4,13 @@ Every fix here was found by a round of deliberate attacks against the code, run 
 
 ## Round 9: outside review (December 2026)
 
-A second AI was given this repo cold and asked to break it (Dec 24-25). 13 new attacks; all 13 got through before these fixes.
+A second AI was given this repo cold and asked to break it (Dec 24-25). 16 new attacks; all 16 got through before these fixes.
 
 - **Held money wasn't tied to a project.** A held proposal names no milestone and was capped only at the project account's balance. If the same parties used one project account for two projects, a held proposal under project B's terms could pay out project A's money, with a memo naming the wrong project. It needed the usual signatures, so nobody gained power they didn't have, but the record was wrong. Now a held proposal can pay only what this project's own finished milestones delivered into the account, less everything the account has sent since. It is checked when the proposal is made, when it is signed and when it is paid.
 - **What changes for honest use:** money sent to the project account any other way (a top-up) pays fees and can no longer be paid out with a held proposal. Before, a held proposal could also pay out half the fee buffer.
 - **One project account per project.** Always the design; now stated in the README. With a shared account each project's count includes the other's payouts, so an honest payout may be refused, but none can be overpaid.
 - The count reads the project account's history, which anyone can lengthen by sending it dust. The read then stops with `TOO_MUCH_HISTORY` (it never guesses), and `historyPages` lets the caller read further.
+- **Dates that don't exist.** A due date written as Feb 31 was moved to March 3 without a word. Refused now.
 - **Broken characters in a document.** A scope or evidence text holding half of a surrogate pair had the same commitment as a different text. Such text is refused.
 
 ## Lying-server guard (December 2026, second note)

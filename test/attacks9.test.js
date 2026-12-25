@@ -138,6 +138,14 @@ await control("Ordinary text with emoji, and raw bytes, still commit and match",
   return me.documentMatches("Tile 😀 done", a.salt, a.hash) && !me.documentMatches("Tile 😁 done", a.salt, a.hash) && me.documentMatches(new Uint8Array([0xed, 0xa0, 0x80]), b.salt, b.hash);
 });
 
+/* ---------- dates ---------- */
+{ const c = await project({ amounts: ["100000000"], fund: false }), np = me.newProject(1);
+  const mk = due => me.makeTerms({ projectId: np.projectId, homeowner: c.homeowner.address, contractor: c.contractor.address, inspector: c.inspector.address, arbiter: c.arbiter.address,
+    projectAccount: c.terms.projectAccount, conditions: np.milestones.map(m => m.condition), milestones: [{ amountDrops: "1000000", due, graceDays: 14 }] });
+  for (const bad of ["2031-02-31T00:00:00Z", "2031-04-31T12:00:00Z", "2031-06-10T24:30:00Z"])
+    await attack("dates", `A milestone due date written as ${bad} is accepted (and moved to another day)`, async () => !(await refusedWith("BAD_INPUT", async () => mk(bad))));
+  await control("A real due date is accepted", async () => !!mk("2031-03-03T00:00:00Z").milestones[0]); }
+
 const t = results.filter(v => v !== "BLOCKED").length, b = controls.filter(x => !x).length;
 console.log(`\nRound 9: ${results.length} attacks: ${results.length - t} blocked, ${t} got through · ${controls.length} honest checks: ${controls.length - b} work`);
 process.exit(t || b ? 1 : 0);
