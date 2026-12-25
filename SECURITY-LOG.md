@@ -30,3 +30,7 @@ Round 8 (Dec 23, `test/attacks8.test.js`): the checks no test was watching. Ever
 ## Attack round 9 (Dec 25): outside review
 
 Attack round 9 (Dec 25, `test/attacks9.test.js`): a second AI was given the repo cold. 16 attacks, all 16 got through before the fixes: held-money payouts that weren't tied to the project whose milestone delivered the money (one project account used for two projects), held payouts reaching into the fee money, and a broken character in a committed document. In this file a crash counts as "got through", and a refusal counts only with the right error code. The fixes are in the changelog.
+
+## Round 10: a fresh round on the new code (December 25, 2026)
+
+`test/attacks10.test.js`: 12 attacks, 2 honest checks, aimed at the count of a project's waiting milestone money that the outside review's fixes added. They move the waiting money out as an ordinary payment and then ask for it again, pay a milestone the ordinary way and then again as held, top the account up and ask for the top-up, and feed the count bad limits. Nothing got through; no code changed.

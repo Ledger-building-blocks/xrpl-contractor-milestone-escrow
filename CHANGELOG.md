@@ -2,6 +2,10 @@
 
 Every fix here was found by a round of deliberate attacks against the code, run after the previous round's fixes. Problems are described only after they're fixed, in general terms, and each fix comes with a test that proves it (`test/attacksN.test.js`). The rounds themselves are summarised in [`SECURITY-LOG.md`](SECURITY-LOG.md).
 
+## Round 10: a fresh round on the new code (December 25, 2026)
+
+`test/attacks10.test.js`: 12 attacks, 2 honest checks, aimed at the count of a project's waiting milestone money that the outside review's fixes added. They move the waiting money out as an ordinary payment and then ask for it again, pay a milestone the ordinary way and then again as held, top the account up and ask for the top-up, and feed the count bad limits. Nothing got through; no code changed.
+
 ## Round 9: outside review (December 2026)
 
 A second AI was given this repo cold and asked to break it (Dec 24-25). 16 new attacks; all 16 got through before these fixes.
