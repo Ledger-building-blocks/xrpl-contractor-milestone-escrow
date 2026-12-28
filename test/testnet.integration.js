@@ -18,7 +18,20 @@ await client.connect();
 await requireTestNetwork(client);
 const log = process.env.VERBOSE ? createLogger() : () => {};
 const balance = async a => BigInt((await client.request({ command: "account_info", account: a, ledger_index: "validated" })).result.account_data.Balance);
-const refusedByLedger = (codes, fn) => fn().then(() => false, e => codes.some(c => String(e.result || e.cause || e.message).includes(c)) || (process.env.WHY && console.log("   got:", e.code, e.result || e.cause || e.message), false));
+/* True when the ledger refused the transaction in one of the expected ways. Anything else is printed, so a failed run
+   says what the ledger answered: a transaction that was applied, or a refusal of another kind (an unknown outcome is
+   not a refusal). The library reports a transaction that expired without ever being applied as REJECTED. */
+const refusedByLedger = (codes, fn) => fn().then(
+  r => { console.log("   NOT refused: the ledger applied it" + (r && r.hash ? " (" + r.hash + ")" : "")); return false; },
+  e => { const said = [e.code, e.result, e.cause, e.message].filter(x => typeof x === "string").join(" | ");
+    if (codes.some(c => said.includes(c))) return true;
+    console.log("   refused, but not as expected: " + said); return false; });
+/** The shared account's balance and sequence number on the validated ledger. */
+const snap = async account => { const d = (await client.request({ command: "account_info", account, ledger_index: "validated" })).result.account_data; return `balance ${d.Balance}, sequence ${d.Sequence}`; };
+/** A refusal that is also checked on the ledger itself: the shared account must be exactly as it was. */
+const refusedAndUntouched = async (account, codes, fn) => { const before = await snap(account), refused = await refusedByLedger(codes, fn), after = await snap(account);
+  if (after !== before) { console.log(`   the shared account changed: ${before} -> ${after}`); return false; }
+  return refused; };
 
 const am = await checkAmendments(client);
 console.log("amendments:", JSON.stringify(am));
@@ -47,13 +60,13 @@ await attack("ledger", "Finishing milestone 1 with milestone 0's secret", () =>
   refusedByLedger(["tecCRYPTOCONDITION_ERROR"], () => submit(client, w.contractor, { ...finishTx("contractor", 1, F.secrets[0]) })).then(r => !r));
 // a ledger rejection (tef) is only final once the transaction's expiry ledger passes, so these take a minute each
 await attack("ledger", "The contractor sends a payment out of the project account with only their own key", () =>
-  refusedByLedger(["tefBAD_AUTH", "tefMASTER_DISABLED", "REJECTED"], () => submit(client, w.contractor, { TransactionType: "Payment", Account: P, Destination: w.contractor.address, Amount: "1000000" })).then(r => !r));
+  refusedAndUntouched(P, ["tefBAD_AUTH", "tefMASTER_DISABLED", "REJECTED"], () => submit(client, w.contractor, { TransactionType: "Payment", Account: P, Destination: w.contractor.address, Amount: "1000000" })).then(r => !r));
 const multi = async signers => { const tx = await client.autofill({ TransactionType: "Payment", Account: P, Destination: w.contractor.address, Amount: "1000000" }, signers.length);
   return submitBlob(client, xrpl.multisign(signers.map(s => w[s].sign(tx, true).tx_blob))); };
 await attack("ledger", "The contractor multi-signs a payout alone (weight 2 of the 3 needed)", () =>
-  refusedByLedger(["tefBAD_QUORUM", "REJECTED"], () => multi(["contractor"])).then(r => !r));
+  refusedAndUntouched(P, ["tefBAD_QUORUM", "REJECTED"], () => multi(["contractor"])).then(r => !r));
 await attack("ledger", "The inspector and arbiter multi-sign a payout without either side (weight 1 + 1)", () =>
-  refusedByLedger(["tefBAD_QUORUM", "REJECTED"], () => multi(["inspector", "arbiter"])).then(r => !r));
+  refusedAndUntouched(P, ["tefBAD_QUORUM", "REJECTED"], () => multi(["inspector", "arbiter"])).then(r => !r));
 await control("After all that, both milestones are still locked and intact", async () => {
   const a = await me.readMilestone(client, F.refs[0]), b = await me.readMilestone(client, F.refs[1]);
   return a?.Amount === "3000000" && b?.Amount === "3000000";
